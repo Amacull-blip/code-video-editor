@@ -1,0 +1,25 @@
+{
+  "name": "vedit",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "prebuild": "node scripts/make-dict.mjs",
+    "predev": "node scripts/make-dict.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "dependencies": {
+    "kuromoji": "^0.1.2"
+  }
+}

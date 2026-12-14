@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta id="vp" name="viewport" content="width=device-width, initial-scale=1" />
+    <title>コード動画エディタ（試作）</title>
+    <meta name="claude:search" content="台本テキストを書くと、キャラクターの字幕・口パク・読み上げ付きの解説動画がその場でプレビューされるブラウザ動画エディタの試作。台本エディタとキャンバスのプレビュー、タイムラインがあり、スマホやタブレットでも使え、プレビュー上の文字をドラッグすると台本の座標が書き換わる。ゆっくり解説やAviUtl風の動画をコードで作るツール。" />
+    <script>
+      // スマホで「PC」を選んだときは、PC用サイト表示のように横1280pxの画面として縮小表示する
+      try {
+        const l = localStorage.getItem("vedit-layout");
+        if (l === "pc" || l === "mobile") document.documentElement.dataset.layout = l;
+        if (l === "pc" && screen.width < 900) document.getElementById("vp").content = "width=1280";
+      } catch {}
+    </script>
+    <style>
+      * { box-sizing: border-box; min-width: 0; }
+      html, body { height: 100%; }
+      body { margin: 0; font-family: system-ui, sans-serif; background: #12151f; color: #dde; display: flex; flex-direction: column; overflow: hidden; }
+      header { padding: 8px 14px; padding-top: max(8px, env(safe-area-inset-top)); background: #1a1f2e; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #2a3145; }
+      header h1 { font-size: 15px; margin: 0; white-space: nowrap; flex: none; }
+      header small { color: #889; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 40%) 1fr; grid-template-rows: auto auto 1fr; grid-template-areas: "ed stage" "ed tl" "ed help"; }
+      #tabs { display: none; }
+      .pane-ed { grid-area: ed; display: flex; flex-direction: column; border-right: 1px solid #2a3145; min-height: 0; }
+      .stage { grid-area: stage; padding: 12px 12px 0; display: flex; flex-direction: column; gap: 10px; }
+      .pane-tl { grid-area: tl; padding: 10px 12px 0; }
+      .pane-help { grid-area: help; padding: 0 12px 12px; overflow: auto; }
+      #quick { display: flex; gap: 6px; padding: 6px 8px; overflow-x: auto; background: #1a1f2e; border-bottom: 1px solid #2a3145; scrollbar-width: none; }
+      #quick button { flex: none; background: #2a3145; padding: 6px 10px; font-size: 13px; min-height: 34px; }
+      #editor { flex: 1; resize: none; background: #161a26; color: #e6e9f2; border: 0; padding: 12px; font: 14px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; outline: none; tab-size: 2; }
+      #errors { max-height: 90px; overflow: auto; font-size: 12px; padding: 6px 12px; background: #1a1f2e; border-top: 1px solid #2a3145; }
+      .err { color: #ff8a8a; cursor: pointer; }
+      .ok { color: #8fd18f; }
+      #preview { width: 100%; max-height: 55vh; object-fit: contain; background: #000; border-radius: 6px; touch-action: none; }
+      .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+      button { background: #2d6cdf; color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; font-size: 13px; touch-action: manipulation; }
+      button.sub { background: #2a3145; }
+      #seek { flex: 1; min-width: 120px; }
+      #time { font-variant-numeric: tabular-nums; font-size: 13px; color: #aab; }
+      #timeline { width: 100%; display: block; cursor: pointer; border-radius: 4px; touch-action: pan-y; }
+      details { font-size: 13px; color: #bbc; }
+      details code { background: #222a3c; padding: 1px 5px; border-radius: 3px; }
+      details li { margin: 3px 0; }
+      #assets { margin: 10px 0 6px; padding: 10px; background: #1a1f2e; border-radius: 8px; }
+      .assets-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+      .btn { background: #2d6cdf; color: #fff; border-radius: 6px; padding: 8px 12px; cursor: pointer; font-size: 13px; min-height: 36px; }
+      .hint { font-size: 12px; color: #889; margin: 6px 0; }
+      #assetList { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+      .asset { position: relative; background: #12151f; border: 1px solid #2a3145; border-radius: 6px; padding: 4px; cursor: pointer; text-align: center; }
+      .asset img { width: 100%; height: 80px; object-fit: contain; display: block; }
+      .asset span { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .asset > button:not(.hear), .asset .del { position: absolute; top: 2px; right: 2px; padding: 2px 7px; background: #0009; font-size: 12px; }
+      #assetList .asset.sound { grid-column: span 2; }
+      #seList { display: flex; flex-wrap: wrap; gap: 6px; }
+      .asset.sound { display: flex; align-items: center; gap: 6px; padding: 4px 28px 4px 4px; text-align: left; min-height: 40px; }
+      #seList .asset.sound { padding-right: 10px; }
+      .asset .hear { position: static; padding: 4px 9px; background: #2d6cdf; font-size: 12px; min-height: 32px; }
+      body.dropping #preview { outline: 3px dashed #2d6cdf; }
+      label { font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+      /* スマホ表示: 自動（画面幅で判定）か、手動で「スマホ」を選んだとき */
+      @media (max-width: 820px) {
+        :root:not([data-layout="pc"]) header small { display: none; }
+        :root:not([data-layout="pc"]) main { display: flex; flex-direction: column; }
+        :root:not([data-layout="pc"]) .stage { padding: 8px 8px 6px; gap: 6px; background: #12151f; }
+        :root:not([data-layout="pc"]) #preview { max-height: 34vh; border-radius: 4px; }
+        :root:not([data-layout="pc"]) .controls { gap: 8px; flex-wrap: nowrap; }
+        :root:not([data-layout="pc"]) .controls button { min-height: 40px; padding: 6px 10px; }
+        :root:not([data-layout="pc"]) #seek { min-width: 60px; }
+        :root:not([data-layout="pc"]) #time { font-size: 12px; }
+        :root:not([data-layout="pc"]) .tts-label span { display: none; }
+        :root:not([data-layout="pc"]) #tabs { display: flex; border-bottom: 1px solid #2a3145; background: #1a1f2e; }
+        :root:not([data-layout="pc"]) #tabs button { flex: 1; background: none; border-radius: 0; min-height: 44px; font-size: 14px; color: #aab; border-bottom: 2px solid transparent; }
+        :root:not([data-layout="pc"]) #tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #2d6cdf; }
+        :root:not([data-layout="pc"]) .pane-ed,:root:not([data-layout="pc"]) .pane-tl,:root:not([data-layout="pc"]) .pane-help { display: none; flex: 1; min-height: 0; border: 0; }
+        :root:not([data-layout="pc"]) main[data-tab="ed"] .pane-ed { display: flex; }
+        :root:not([data-layout="pc"]) main[data-tab="tl"] .pane-tl { display: block; overflow: auto; padding: 8px; }
+        :root:not([data-layout="pc"]) main[data-tab="help"] .pane-help { display: block; padding: 8px 12px; }
+        :root:not([data-layout="pc"]) #editor { font-size: 16px; padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+        :root:not([data-layout="pc"]) #quick button { min-height: 40px; }
+      }
+      :root[data-layout="mobile"] header small { display: none; }
+      :root[data-layout="mobile"] main { display: flex; flex-direction: column; }
+      :root[data-layout="mobile"] .stage { padding: 8px 8px 6px; gap: 6px; background: #12151f; }
+      :root[data-layout="mobile"] #preview { max-height: 34vh; border-radius: 4px; }
+      :root[data-layout="mobile"] .controls { gap: 8px; flex-wrap: nowrap; }
+      :root[data-layout="mobile"] .controls button { min-height: 40px; padding: 6px 10px; }
+      :root[data-layout="mobile"] #seek { min-width: 60px; }
+      :root[data-layout="mobile"] #time { font-size: 12px; }
+      :root[data-layout="mobile"] .tts-label span { display: none; }
+      :root[data-layout="mobile"] #tabs { display: flex; border-bottom: 1px solid #2a3145; background: #1a1f2e; }
+      :root[data-layout="mobile"] #tabs button { flex: 1; background: none; border-radius: 0; min-height: 44px; font-size: 14px; color: #aab; border-bottom: 2px solid transparent; }
+      :root[data-layout="mobile"] #tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #2d6cdf; }
+      :root[data-layout="mobile"] .pane-ed,:root[data-layout="mobile"] .pane-tl,:root[data-layout="mobile"] .pane-help { display: none; flex: 1; min-height: 0; border: 0; }
+      :root[data-layout="mobile"] main[data-tab="ed"] .pane-ed { display: flex; }
+      :root[data-layout="mobile"] main[data-tab="tl"] .pane-tl { display: block; overflow: auto; padding: 8px; }
+      :root[data-layout="mobile"] main[data-tab="help"] .pane-help { display: block; padding: 8px 12px; }
+      :root[data-layout="mobile"] #editor { font-size: 16px; padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+      :root[data-layout="mobile"] #quick button { min-height: 40px; }
+      /* PC画面で「スマホ」を選んだときはスマホ幅に絞って中央に表示 */
+      :root[data-layout="mobile"] body { max-width: 480px; margin: 0 auto; border-inline: 1px solid #2a3145; }
+      #layoutBtn { margin-left: auto; flex: none; background: #2a3145; min-height: 32px; padding: 5px 10px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>コード動画エディタ</h1>
+      <small>試作 v0.6 ・ 台本を書くとプレビューがすぐ変わります ・ スマホ・タブレット対応</small>
+      <button id="layoutBtn" type="button" title="PC版とスマホ版を切り替え">表示: 自動</button>
+    </header>
+    <main id="main" data-tab="ed">
+      <div class="stage">
+        <canvas id="preview" width="1280" height="720"></canvas>
+        <div class="controls">
+          <button id="play">▶ 再生</button>
+          <input id="seek" type="range" min="0" step="0.01" value="0" aria-label="再生位置" />
+          <span id="time"></span>
+          <label class="tts-label" title="ブラウザの読み上げ（声=ブラウザ のキャラクター）"><input id="tts" type="checkbox" checked /> 🔊<span>読み上げ</span></label>
+          <button id="export" class="sub" title="動画を書き出す">⬇<span class="lbl"> 書き出し</span></button>
+        </div>
+      </div>
+      <nav id="tabs" role="tablist">
+        <button data-tab="ed" aria-selected="true">台本</button>
+        <button data-tab="tl" aria-selected="false">タイムライン</button>
+        <button data-tab="help" aria-selected="false">素材・書き方</button>
+      </nav>
+      <div class="pane-ed">
+        <div id="quick"></div>
+        <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+        <div id="errors"></div>
+      </div>
+      <div class="pane-tl"><canvas id="timeline"></canvas></div>
+      <div class="pane-help">
+        <section id="assets">
+          <div class="assets-head">
+            <strong>素材（立ち絵・効果音・BGM）</strong>
+            <label class="btn"><input id="assetInput" type="file" accept="image/*,audio/*" multiple hidden />＋ 画像・音声を追加</label>
+          </div>
+          <p class="hint">画像・音声（mp3 / wav / ogg など）はこの端末のブラウザ内に保存されます。PCではプレビューにドラッグしても追加できます。タップすると台本のカーソル位置に名前を入れます。</p>
+          <div id="assetList"></div>
+          <div class="assets-head" style="margin-top:12px"><strong>セリフの音声</strong></div>
+          <p class="hint">音声アプリやVOICEVOXで作ったファイルを追加して押すと、まだ音声のないセリフへファイル名の順（001, 002 …）に割り当てます。セリフの長さと口パクが音声に合い、書き出した動画にも声が入ります。</p>
+          <p><button id="autoVoice" type="button">音声をセリフに自動で割り当てる</button> <span id="autoVoiceMsg" class="hint"></span></p>
+          <div class="assets-head" style="margin-top:12px"><strong>内蔵の効果音</strong></div>
+          <p class="hint">素材がなくてもすぐ使えます。▶で試聴、名前のタップで台本に入れます。</p>
+          <div id="seList"></div>
+        </section>
+        <p><button id="sampleBtn" class="sub" type="button">サンプル台本を表示</button> <span class="hint">今の台本は保存され、もう一度押すと戻せます</span></p>
+        <details open>
+          <summary>書き方</summary>
+          <ul>
+            <li><code>名前: セリフ</code> 字幕・口パク・読み上げが付きます。<code>{shake}</code> <code>{jump}</code> で動きを付けられます</li>
+            <li><code>@chara 名前 color=#f66 pos=left pitch=1.2 rate=1</code> キャラクターの設定</li>
+            <li><code>@chara 名前 img=立ち絵.png mouth=口開け.png blink=目閉じ.png scale=1 flip=true</code> 立ち絵を使う（mouth・blink・flip は省略可）</li>
+            <li><code>@title "文字" dur=2 x=640 y=200 anim=zoomIn</code> 文字を重ねる（anim: fade / zoomIn / slideIn / pop / none、<code>wait=true</code> で表示が終わるまで待つ）</li>
+            <li><code>@se ドーン vol=0.8</code> 効果音（内蔵の名前か素材のファイル名）・ <code>@bgm 曲.mp3 vol=0.3</code> / <code>@bgm stop</code> BGM</li>
+            <li><code>@fx flash</code> 画面演出（flash / quake 画面揺れ / zoom / blackout 暗転 / whiteout）。<code>dur=0.5 power=1.5</code> で長さと強さ、<code>wait=true</code> で終わるまで待つ（暗転は一番暗いところまで）</li>
+            <li><code>@chara 名前 声=女性</code> 内蔵の合成音声で話す（男性 / 女性 / 中性）。書かなければ登場順に 女性→男性→中性 が付きます。<code>声=ブラウザ</code> でブラウザ標準の読み上げ。漢字は辞書で読み、<code>｜一行《いちぎょう》</code> のように読みを指定できます。<code>pitch=1.1 rate=0.9</code> で高さと速さを調整</li>
+            <li><code>ミナ: こんにちは{voice:001.wav}</code> セリフに音声ファイルを割り当てる。長さと口パクが音声に合い、読み上げの代わりにその声が鳴ります</li>
+            <li>セリフの途中に <code>{ドーン}</code> <code>{flash}</code> <code>{se:ポン}</code> と書くと、その文字の位置のタイミングで鳴ります</li>
+            <li><code>@def 驚き = se=ドーン fx=quake motion=shake</code> で効果音・画面演出・キャラの動きをまとめて部品にし、セリフ中の <code>{驚き}</code> や単独の <code>@驚き</code> で使い回せます。<code>@title "文字" 登場 se=キラーン</code> のように文字にも付けられます</li>
+            <li><code>@text "文字"</code> 小さめの文字 ・ <code>@bg #223355</code> 背景色 ・ <code>@wait 1.5</code> 間を空ける</li>
+            <li><code>@def 部品名 = anim=pop size=56</code> 演出を部品化し、<code>@title "文字" 部品名</code> で使い回せます</li>
+            <li>台本の行をタップするとその場面へ移動、タイムラインのブロックをタップすると台本の行を選択します</li>
+            <li>プレビューの文字は指やマウスでドラッグして動かせます（台本の x= y= が書き換わります）</li>
+            <li>スマホでは台本の上のボタンで、キャラクター名や命令をタップだけで入力できます</li>
+          </ul>
+        </details>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
