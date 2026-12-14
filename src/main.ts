@@ -1,6 +1,7 @@
 import { parse, setParams, type Timeline } from "./parser";
 import { render, type OverlayBox } from "./renderer";
 import { SAMPLE } from "./sample";
+import { highlight } from "./highlight";
 import { addFiles, assetNames, getImage, initAssets, removeAsset, soundNames } from "./assets";
 import { BUILTIN_SE, exportAudioTrack, hasSound, playSound, preload, registerBuffer, setOnDecoded, soundDur, unlockAudio, type Playing } from "./audio";
 import { findVoice, synthesize, SR, VOICES } from "./tts";
@@ -59,6 +60,7 @@ function fmt(s: number) {
   return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 }
 
+let reparseHook: (() => void) | null = null;
 function reparse() {
   loadDict(() => reparse()); // 内蔵の合成音声が標準なので、漢字の読み用の辞書をいつも読み込む
   tl = parse(editor.value, { hasSound, soundDur, synth });
@@ -77,6 +79,7 @@ function reparse() {
       }</div>`;
   if (t > tl.duration) t = 0;
   buildQuick();
+  reparseHook?.();
   draw();
 }
 
@@ -116,6 +119,7 @@ function buildQuick() {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
+      if (label.endsWith(":")) b.className = "q-name";
       // pointerdown で既定動作を止め、キーボードを閉じずに挿入する
       b.addEventListener("pointerdown", (e) => e.preventDefault());
       b.addEventListener("click", () => {
@@ -144,72 +148,123 @@ document.querySelectorAll<HTMLButtonElement>("#tabs button").forEach((b) =>
 function draw(forceTalk = false) {
   boxes = render(ctx, tl, t, performance.now() / 1000, forceTalk);
   seek.value = String(t);
-  timeLabel.textContent = `${fmt(t)} / ${fmt(tl.duration)}`;
+  timeLabel.innerHTML = `${fmt(t)} <small>/ ${fmt(tl.duration)}</small>`;
   drawTimeline();
 }
 
 // ---- タイムライン表示 ----
 const coarse = matchMedia("(pointer: coarse)").matches;
-const LANE_H = coarse ? 34 : 22;
+const LANE_H = coarse ? 36 : 28;
 function lanes() {
   return [...tl.charas.keys(), "文字", "効果"];
 }
+const RULER = 22; // 上の目盛りの高さ
+const LABEL = 76; // 左の列名の幅
 function drawTimeline() {
   const names = lanes();
   const W = tlCanvas.clientWidth;
-  const H = names.length * LANE_H + 6;
+  if (!W) return;
+  const H = RULER + names.length * LANE_H + 4;
   if (tlCanvas.width !== W * devicePixelRatio || tlCanvas.height !== H * devicePixelRatio) {
     tlCanvas.width = W * devicePixelRatio;
     tlCanvas.height = H * devicePixelRatio;
     tlCanvas.style.height = H + "px";
   }
-  tctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-  tctx.clearRect(0, 0, W, H);
-  const LABEL = 64;
-  const sx = (s: number) => LABEL + (s / tl.duration) * (W - LABEL - 4);
-  tctx.font = coarse ? "13px sans-serif" : "11px sans-serif";
-  tctx.textBaseline = "middle";
+  const c = tctx;
+  c.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  c.clearRect(0, 0, W, H);
+  const sx = (s: number) => LABEL + (s / tl.duration) * (W - LABEL - 8);
+  const font = coarse ? 13 : 12;
+  c.font = `${font}px system-ui, sans-serif`;
+  c.textBaseline = "middle";
+
+  // 目盛り（秒）
+  c.fillStyle = "#141828";
+  c.fillRect(0, 0, W, RULER);
+  const pxPerSec = (W - LABEL - 8) / tl.duration;
+  const step = [1, 2, 5, 10, 30, 60].find((x) => x * pxPerSec >= 48) ?? 120;
+  c.fillStyle = "#7d86a3";
+  c.textAlign = "left";
+  for (let s = 0; s <= tl.duration; s += step) {
+    const x = sx(s);
+    c.fillRect(x, RULER - 7, 1, 7);
+    c.fillText(`${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`, x + 3, RULER / 2 - 1);
+  }
+  for (let s = 0; s <= tl.duration; s += step / 5) c.fillRect(sx(s), RULER - 3, 1, 3);
+
+  // 列
   names.forEach((n, i) => {
-    const y = 3 + i * LANE_H;
-    tctx.fillStyle = i % 2 ? "#1b2030" : "#202638";
-    tctx.fillRect(0, y, W, LANE_H);
-    tctx.fillStyle = "#9aa";
-    tctx.fillText(n, 6, y + LANE_H / 2);
+    const y = RULER + i * LANE_H;
+    c.fillStyle = i % 2 ? "#161a29" : "#1a1f30";
+    c.fillRect(0, y, W, LANE_H);
+    const color = tl.charas.get(n)?.color ?? (n === "文字" ? "#e6e9f2" : "#c9a0ff");
+    c.fillStyle = color;
+    c.beginPath();
+    c.arc(12, y + LANE_H / 2, 4, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#c3c9dc";
+    c.fillText(n, 22, y + LANE_H / 2, LABEL - 26);
   });
-  const block = (lane: number, s: number, d: number, color: string, label: string) => {
-    const y = 3 + lane * LANE_H + 3;
+  c.fillStyle = "#262c42";
+  c.fillRect(LABEL - 1, RULER, 1, H - RULER);
+
+  const block = (lane: number, s: number, d: number, color: string, label: string, active: boolean) => {
+    const y = RULER + lane * LANE_H + 3;
+    const h = LANE_H - 6;
     const x0 = sx(s);
-    const w = Math.max(2, sx(s + d) - x0 - 1);
-    tctx.fillStyle = color;
-    tctx.fillRect(x0, y, w, LANE_H - 6);
-    tctx.save();
-    tctx.beginPath();
-    tctx.rect(x0, y, w, LANE_H - 6);
-    tctx.clip();
-    tctx.fillStyle = "#111";
-    tctx.fillText(label, x0 + 3, y + (LANE_H - 6) / 2);
-    tctx.restore();
+    const w = Math.max(3, sx(s + d) - x0 - 2);
+    c.globalAlpha = active ? 1 : 0.82;
+    c.fillStyle = color;
+    c.beginPath();
+    c.roundRect(x0, y, w, h, 4);
+    c.fill();
+    if (active) {
+      c.strokeStyle = "#fff";
+      c.lineWidth = 2;
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+    if (w > 18) {
+      c.save();
+      c.beginPath();
+      c.rect(x0, y, w - 3, h);
+      c.clip();
+      c.fillStyle = "#10131d";
+      c.fillText(label, x0 + 5, y + h / 2);
+      c.restore();
+    }
   };
-  for (const l of tl.lines) block(names.indexOf(l.chara), l.start, l.dur, tl.charas.get(l.chara)!.color, l.text);
-  for (const o of tl.overlays) block(names.length - 2, o.start, o.dur, "#ddd", o.text);
+  const cur = cursorLine();
+  for (const l of tl.lines)
+    block(names.indexOf(l.chara), l.start, l.dur, tl.charas.get(l.chara)!.color, l.text, l.srcLine === cur);
+  for (const o of tl.overlays) block(names.length - 2, o.start, o.dur, "#e6e9f2", o.text, o.srcLine === cur);
   const fxLane = names.length - 1;
-  for (const f of tl.fxs) block(fxLane, f.start, Math.max(f.dur, 0.25), "#c9a0ff", f.type);
-  for (const b of tl.bgms) block(fxLane, b.start, 0.6, "#9be59b", b.name ? `♫${b.name}` : "♫停止");
-  for (const x of tl.ses) block(fxLane, x.start, 0.45, "#ffd166", `♪${x.name}`);
-  tctx.fillStyle = "#ff4d6d";
-  tctx.fillRect(sx(t) - 1, 0, 2, H);
+  for (const f of tl.fxs) block(fxLane, f.start, Math.max(f.dur, 0.25), "#c9a0ff", f.type, f.srcLine === cur);
+  for (const b of tl.bgms) block(fxLane, b.start, 0.6, "#9be59b", b.name ? `♫${b.name}` : "♫停止", b.srcLine === cur);
+  for (const x of tl.ses) block(fxLane, x.start, 0.45, "#ffd166", `♪${x.name}`, x.srcLine === cur);
+
+  // 再生位置
+  const px = sx(t);
+  c.fillStyle = "#ff4d6d";
+  c.fillRect(px - 1, 0, 2, H);
+  c.beginPath();
+  c.moveTo(px - 6, 0);
+  c.lineTo(px + 6, 0);
+  c.lineTo(px, 8);
+  c.fill();
 }
 
 function itemAtTimeline(ev: PointerEvent) {
   const r = tlCanvas.getBoundingClientRect();
-  const LABEL = 64;
-  const s = ((ev.clientX - r.left - LABEL) / (r.width - LABEL - 4)) * tl.duration;
-  const lane = Math.floor((ev.clientY - r.top - 3) / LANE_H);
+  const s = ((ev.clientX - r.left - LABEL) / (r.width - LABEL - 8)) * tl.duration;
+  const lane = Math.floor((ev.clientY - r.top - RULER) / LANE_H);
   const names = lanes();
   const near = <T extends { start: number }>(xs: T[], w: (x: T) => number) =>
     xs.find((x) => s >= x.start && s < x.start + w(x));
   const hit =
-    lane === names.length - 1
+    lane < 0
+      ? undefined
+      : lane === names.length - 1
       ? near(tl.ses, () => 0.45) ?? near(tl.bgms, () => 0.6) ?? near(tl.fxs, (f) => Math.max(f.dur, 0.25))
       : lane === names.length - 2
       ? tl.overlays.find((o) => s >= o.start && s < o.start + o.dur)
@@ -256,6 +311,7 @@ editor.addEventListener("keyup", (e) => {
 });
 let timer = 0;
 editor.addEventListener("input", () => {
+  renderHL();
   clearTimeout(timer);
   timer = window.setTimeout(reparse, 150);
 });
@@ -409,14 +465,16 @@ function play() {
   }
   playing = true;
   spokenIdx = -1;
-  playBtn.textContent = "⏸ 一時停止";
+  playBtn.textContent = "⏸";
+  playBtn.setAttribute("aria-label", "一時停止");
   lastFrame = performance.now();
   requestAnimationFrame(tick);
 }
 function stop() {
   playing = false;
   waitStart = talking = false;
-  playBtn.textContent = "▶ 再生";
+  playBtn.textContent = "▶";
+  playBtn.setAttribute("aria-label", "再生");
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   stopAudio();
   onStop?.();
@@ -653,4 +711,55 @@ autoVoiceBtn.addEventListener("click", () => {
   editor.value = ls.join("\n");
   reparse();
 });
+
+// ---- 台本の色分け表示 ----
+const hl = $("hl");
+let lastCur = -1;
+function renderHL() {
+  const colors = new Map([...tl.charas].map(([n, c]) => [n, c.color]));
+  hl.innerHTML = highlight(editor.value, colors, new Set(tl.errors.map((e) => e.line)), cursorLine());
+  hl.scrollTop = editor.scrollTop;
+}
+editor.addEventListener("scroll", () => (hl.scrollTop = editor.scrollTop));
+document.addEventListener("selectionchange", () => {
+  if (document.activeElement !== editor) return;
+  const c = cursorLine();
+  if (c === lastCur) return;
+  lastCur = c;
+  renderHL();
+  drawTimeline();
+});
+// 解析し直したときも色分け（エラーの行など）を更新する
+reparseHook = renderHL;
+renderHL();
+
+// ---- PC表示の「素材 / 書き方」切り替え ----
+document.querySelectorAll<HTMLButtonElement>(".side-tabs button").forEach((b) =>
+  b.addEventListener("click", () => {
+    mainEl.dataset.side = b.dataset.side;
+    document.querySelectorAll(".side-tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  }),
+);
+
+// ---- 書き方の例を押すと台本に入れる ----
+document.querySelectorAll<HTMLElement>("[data-insert]").forEach((el) =>
+  el.addEventListener("click", () => {
+    insert(el.dataset.insert!, true);
+    if (mainEl.dataset.tab === "guide") document.querySelector<HTMLButtonElement>('#tabs button[data-tab="ed"]')?.click();
+    if (!coarse) editor.focus();
+  }),
+);
+
+// ---- タイムラインをなぞって再生位置を動かす ----
+let scrubbing = false;
+tlCanvas.addEventListener("pointerdown", (e) => {
+  scrubbing = true;
+  tlCanvas.setPointerCapture(e.pointerId);
+});
+tlCanvas.addEventListener("pointermove", (e) => {
+  if (!scrubbing) return;
+  t = itemAtTimeline(e).s;
+  draw();
+});
+tlCanvas.addEventListener("pointerup", () => (scrubbing = false));
 

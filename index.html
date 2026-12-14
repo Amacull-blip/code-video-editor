@@ -13,159 +13,284 @@
         if (l === "pc" && screen.width < 900) document.getElementById("vp").content = "width=1280";
       } catch {}
     </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet" />
     <style>
+      :root {
+        --bg: #0e111b; --panel: #151927; --panel2: #1b2033; --line: #272e45;
+        --ink: #eef1f8; --sub: #a7afc6; --mute: #6f7894;
+        --accent: #4f8cff; --accent2: #3a6fe0; --ok: #5fd39a; --err: #ff6b7a; --warn: #ffd166;
+        --ui: "BIZ UDPGothic", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+        --code: "BIZ UDGothic", "Cascadia Code", Consolas, monospace;
+        --r: 10px;
+      }
       * { box-sizing: border-box; min-width: 0; }
       html, body { height: 100%; }
-      body { margin: 0; font-family: system-ui, sans-serif; background: #12151f; color: #dde; display: flex; flex-direction: column; overflow: hidden; }
-      header { padding: 8px 14px; padding-top: max(8px, env(safe-area-inset-top)); background: #1a1f2e; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #2a3145; }
-      header h1 { font-size: 15px; margin: 0; white-space: nowrap; flex: none; }
-      header small { color: #889; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 40%) 1fr; grid-template-rows: auto auto 1fr; grid-template-areas: "ed stage" "ed tl" "ed help"; }
+      body { margin: 0; font: 15px/1.6 var(--ui); background: var(--bg); color: var(--ink); display: flex; flex-direction: column; overflow: hidden; }
+      button { font: inherit; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+      /* ヘッダー */
+      header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; padding-top: max(8px, env(safe-area-inset-top)); background: var(--panel); border-bottom: 1px solid var(--line); }
+      .logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #4f8cff, #8a5cff); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none; }
+      header h1 { font-size: 16px; margin: 0; white-space: nowrap; flex: none; letter-spacing: .02em; }
+      .ver { font-size: 12px; color: var(--sub); background: var(--panel2); border: 1px solid var(--line); border-radius: 99px; padding: 1px 9px; flex: none; }
+      header .tagline { color: var(--mute); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #layoutBtn { margin-left: auto; flex: none; }
+
+      /* ボタン共通 */
+      .btn, button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); border-radius: 8px; padding: 7px 12px; min-height: 36px; cursor: pointer; font-size: 14px; touch-action: manipulation; white-space: nowrap; }
+      .btn:hover, button:hover { border-color: #3a4362; background: #222842; }
+      .primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+      .primary:hover { background: var(--accent2); border-color: var(--accent2); }
+      .ghost { background: transparent; }
+
+      /* 全体の配置（PC） */
+      main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, 42%) 1fr; grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "ed stage" "ed tl" "ed side"; gap: 0; }
       #tabs { display: none; }
-      .pane-ed { grid-area: ed; display: flex; flex-direction: column; border-right: 1px solid #2a3145; min-height: 0; }
-      .stage { grid-area: stage; padding: 12px 12px 0; display: flex; flex-direction: column; gap: 10px; }
-      .pane-tl { grid-area: tl; padding: 10px 12px 0; }
-      .pane-help { grid-area: help; padding: 0 12px 12px; overflow: auto; }
-      #quick { display: flex; gap: 6px; padding: 6px 8px; overflow-x: auto; background: #1a1f2e; border-bottom: 1px solid #2a3145; scrollbar-width: none; }
-      #quick button { flex: none; background: #2a3145; padding: 6px 10px; font-size: 13px; min-height: 34px; }
-      #editor { flex: 1; resize: none; background: #161a26; color: #e6e9f2; border: 0; padding: 12px; font: 14px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; outline: none; tab-size: 2; }
-      #errors { max-height: 90px; overflow: auto; font-size: 12px; padding: 6px 12px; background: #1a1f2e; border-top: 1px solid #2a3145; }
-      .err { color: #ff8a8a; cursor: pointer; }
-      .ok { color: #8fd18f; }
-      #preview { width: 100%; max-height: 55vh; object-fit: contain; background: #000; border-radius: 6px; touch-action: none; }
-      .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-      button { background: #2d6cdf; color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; font-size: 13px; touch-action: manipulation; }
-      button.sub { background: #2a3145; }
-      #seek { flex: 1; min-width: 120px; }
-      #time { font-variant-numeric: tabular-nums; font-size: 13px; color: #aab; }
-      #timeline { width: 100%; display: block; cursor: pointer; border-radius: 4px; touch-action: pan-y; }
-      details { font-size: 13px; color: #bbc; }
-      details code { background: #222a3c; padding: 1px 5px; border-radius: 3px; }
-      details li { margin: 3px 0; }
-      #assets { margin: 10px 0 6px; padding: 10px; background: #1a1f2e; border-radius: 8px; }
-      .assets-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-      .btn { background: #2d6cdf; color: #fff; border-radius: 6px; padding: 8px 12px; cursor: pointer; font-size: 13px; min-height: 36px; }
-      .hint { font-size: 12px; color: #889; margin: 6px 0; }
-      #assetList { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
-      .asset { position: relative; background: #12151f; border: 1px solid #2a3145; border-radius: 6px; padding: 4px; cursor: pointer; text-align: center; }
-      .asset img { width: 100%; height: 80px; object-fit: contain; display: block; }
-      .asset span { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .asset > button:not(.hear), .asset .del { position: absolute; top: 2px; right: 2px; padding: 2px 7px; background: #0009; font-size: 12px; }
+      .pane-ed { grid-area: ed; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
+      .stage { grid-area: stage; padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 10px; }
+      .pane-tl { grid-area: tl; padding: 0 16px 10px; }
+      .side { grid-area: side; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
+      .pane-assets, .pane-guide { overflow: auto; padding: 14px 16px 24px; }
+      main[data-side="assets"] .pane-guide, main[data-side="guide"] .pane-assets { display: none; }
+      .side-tabs { display: flex; gap: 4px; padding: 8px 16px 0; }
+      .side-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--sub); padding: 6px 10px; }
+      .side-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 700; }
+
+      /* 台本エディタ */
+      .ed-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 6px; }
+      .ed-head strong { font-size: 14px; color: var(--sub); font-weight: 700; }
+      #quick { display: flex; gap: 6px; padding: 0 12px 10px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+      #quick button { flex: none; min-height: 32px; padding: 4px 10px; font-size: 13px; font-family: var(--code); color: var(--sub); }
+      #quick button.q-name { color: var(--ink); }
+      .code { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #12162a; }
+      .code > pre, .code > textarea { position: absolute; inset: 0; margin: 0; border: 0; padding: 14px 16px 60px 58px; font: 15px/1.8 var(--code); letter-spacing: 0; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: scroll; scrollbar-gutter: stable; }
+      #hl { color: var(--ink); pointer-events: none; overflow: hidden; }
+      #editor { background: transparent; color: transparent; caret-color: #fff; resize: none; outline: none; }
+      #editor::selection { background: rgba(79, 140, 255, .35); color: transparent; }
+      #hl .l { position: relative; }
+      #hl .l::before { content: attr(data-n); position: absolute; left: -50px; width: 36px; text-align: right; color: #4a5372; font-size: .8em; line-height: 2.25; }
+      #hl .l-cur { background: rgba(255, 255, 255, .04); box-shadow: -58px 0 0 rgba(255, 255, 255, .04); }
+      #hl .l-cur::before { color: var(--sub); }
+      #hl .l-err { background: rgba(255, 107, 122, .12); box-shadow: -58px 0 0 rgba(255, 107, 122, .12); text-decoration: wavy underline rgba(255, 107, 122, .8); text-underline-offset: 4px; }
+      #hl .l-err::before { color: var(--err); }
+      .h-cmt { color: #6f7894; font-style: italic; }
+      .h-cmd { color: #8ab4ff; font-weight: 700; }
+      .h-key { color: #7fd8c8; }
+      .h-op { color: #6f7894; }
+      .h-val { color: #ffb86b; }
+      .h-str { color: #a5e07a; }
+      .h-word { color: #e6d5ff; }
+      .h-name { font-weight: 700; }
+      .h-fx { color: #ffd166; background: rgba(255, 209, 102, .1); border-radius: 3px; }
+      .h-ruby { color: #8d96b3; }
+      #errors { padding: 8px 14px; padding-bottom: max(8px, env(safe-area-inset-bottom)); font-size: 13px; background: var(--panel); border-top: 1px solid var(--line); max-height: 110px; overflow: auto; }
+      .err { color: var(--err); cursor: pointer; padding: 2px 0; }
+      .err::before { content: "● "; }
+      .ok { color: var(--ok); }
+      .ok::before { content: "✓ "; }
+
+      /* プレビューと操作 */
+      .screen { position: relative; border-radius: var(--r); overflow: hidden; background: #000; box-shadow: 0 10px 30px rgba(0, 0, 0, .35), 0 0 0 1px var(--line); align-self: center; width: 100%; }
+      #preview { display: block; width: 100%; max-height: 52vh; object-fit: contain; touch-action: none; }
+      .controls { display: flex; gap: 10px; align-items: center; }
+      #play { width: 46px; height: 46px; min-height: 46px; border-radius: 50%; padding: 0; font-size: 18px; flex: none; }
+      #seek { flex: 1; min-width: 80px; accent-color: var(--accent); height: 28px; }
+      #time { font: 700 15px/1 var(--code); color: var(--ink); white-space: nowrap; }
+      #time small { color: var(--mute); font-weight: 400; }
+      .tts-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sub); white-space: nowrap; cursor: pointer; }
+      .tts-label input { accent-color: var(--accent); width: 16px; height: 16px; }
+
+      /* タイムライン */
+      .tl-box { border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: var(--panel); }
+      #timeline { width: 100%; display: block; cursor: pointer; touch-action: pan-y; }
+
+      /* 素材 */
+      h2 { font-size: 15px; margin: 18px 0 4px; }
+      h2:first-child { margin-top: 0; }
+      .head-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .hint { font-size: 13px; color: var(--sub); margin: 4px 0 10px; }
+      #assetList { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+      #assetList:empty::before { content: "まだ素材がありません。「＋ 追加」から画像や音声を入れてください。"; color: var(--mute); font-size: 13px; grid-column: 1 / -1; }
+      .asset { position: relative; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; text-align: center; }
+      .asset:hover { border-color: var(--accent); }
+      .asset img { width: 100%; height: 86px; object-fit: contain; display: block; }
+      .asset span { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); }
+      .asset > button:not(.hear), .asset .del { position: absolute; top: 4px; right: 4px; padding: 0 7px; min-height: 24px; font-size: 12px; background: rgba(0, 0, 0, .55); border-color: transparent; }
       #assetList .asset.sound { grid-column: span 2; }
-      #seList { display: flex; flex-wrap: wrap; gap: 6px; }
-      .asset.sound { display: flex; align-items: center; gap: 6px; padding: 4px 28px 4px 4px; text-align: left; min-height: 40px; }
-      #seList .asset.sound { padding-right: 10px; }
-      .asset .hear { position: static; padding: 4px 9px; background: #2d6cdf; font-size: 12px; min-height: 32px; }
-      body.dropping #preview { outline: 3px dashed #2d6cdf; }
-      label { font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
-      /* スマホ表示: 自動（画面幅で判定）か、手動で「スマホ」を選んだとき */
+      #seList { display: flex; flex-wrap: wrap; gap: 8px; }
+      .asset.sound { display: flex; align-items: center; gap: 8px; padding: 5px 32px 5px 5px; text-align: left; min-height: 44px; }
+      #seList .asset.sound { padding-right: 12px; }
+      .asset .hear { position: static; padding: 0; width: 32px; height: 32px; min-height: 32px; border-radius: 50%; background: var(--accent); border-color: var(--accent); font-size: 11px; flex: none; }
+      .asset.sound span { color: var(--ink); font-size: 13px; }
+      body.dropping .screen { outline: 3px dashed var(--accent); outline-offset: 4px; }
+
+      /* 書き方 */
+      .guide { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+      .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
+      .card h3 { margin: 0 0 8px; font-size: 14px; }
+      .card dl { margin: 0; display: grid; gap: 8px; }
+      .card dt code { display: inline-block; font: 13px/1.5 var(--code); color: #8ab4ff; background: #12162a; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: copy; overflow-wrap: anywhere; }
+      .card dt code:hover { border-color: var(--accent); }
+      .card dd { margin: 2px 0 0; font-size: 13px; color: var(--sub); }
+      .guide-note { font-size: 13px; color: var(--sub); margin: 0 0 12px; }
+
+      /* スマホ表示 */
       @media (max-width: 820px) {
-        :root:not([data-layout="pc"]) header small { display: none; }
+        :root:not([data-layout="pc"]) header .tagline { display: none; }
         :root:not([data-layout="pc"]) main { display: flex; flex-direction: column; }
-        :root:not([data-layout="pc"]) .stage { padding: 8px 8px 6px; gap: 6px; background: #12151f; }
-        :root:not([data-layout="pc"]) #preview { max-height: 34vh; border-radius: 4px; }
-        :root:not([data-layout="pc"]) .controls { gap: 8px; flex-wrap: nowrap; }
-        :root:not([data-layout="pc"]) .controls button { min-height: 40px; padding: 6px 10px; }
-        :root:not([data-layout="pc"]) #seek { min-width: 60px; }
-        :root:not([data-layout="pc"]) #time { font-size: 12px; }
-        :root:not([data-layout="pc"]) .tts-label span { display: none; }
-        :root:not([data-layout="pc"]) #tabs { display: flex; border-bottom: 1px solid #2a3145; background: #1a1f2e; }
-        :root:not([data-layout="pc"]) #tabs button { flex: 1; background: none; border-radius: 0; min-height: 44px; font-size: 14px; color: #aab; border-bottom: 2px solid transparent; }
-        :root:not([data-layout="pc"]) #tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #2d6cdf; }
-        :root:not([data-layout="pc"]) .pane-ed,:root:not([data-layout="pc"]) .pane-tl,:root:not([data-layout="pc"]) .pane-help { display: none; flex: 1; min-height: 0; border: 0; }
+        :root:not([data-layout="pc"]) .stage { padding: 8px 8px 6px; gap: 8px; }
+        :root:not([data-layout="pc"]) #preview { max-height: 32vh; }
+        :root:not([data-layout="pc"]) .screen { border-radius: 6px; }
+        :root:not([data-layout="pc"]) .controls { gap: 8px; }
+        :root:not([data-layout="pc"]) #play { width: 42px; height: 42px; min-height: 42px; }
+        :root:not([data-layout="pc"]) #time { font-size: 13px; }
+        :root:not([data-layout="pc"]) .tts-label span, :root:not([data-layout="pc"]) #export .lbl { display: none; }
+        :root:not([data-layout="pc"]) #tabs { display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--panel); }
+        :root:not([data-layout="pc"]) #tabs button { flex: 1; background: none; border: 0; border-radius: 0; min-height: 46px; font-size: 14px; color: var(--sub); border-bottom: 3px solid transparent; }
+        :root:not([data-layout="pc"]) #tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 700; }
+        :root:not([data-layout="pc"]) .pane-ed, :root:not([data-layout="pc"]) .pane-tl, :root:not([data-layout="pc"]) .side, :root:not([data-layout="pc"]) .side-tabs { display: none; flex: 1; min-height: 0; border: 0; }
         :root:not([data-layout="pc"]) main[data-tab="ed"] .pane-ed { display: flex; }
-        :root:not([data-layout="pc"]) main[data-tab="tl"] .pane-tl { display: block; overflow: auto; padding: 8px; }
-        :root:not([data-layout="pc"]) main[data-tab="help"] .pane-help { display: block; padding: 8px 12px; }
-        :root:not([data-layout="pc"]) #editor { font-size: 16px; padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+        :root:not([data-layout="pc"]) main[data-tab="tl"] .pane-tl { display: block; overflow: auto; padding: 10px 8px; }
+        :root:not([data-layout="pc"]) main[data-tab="assets"] .side, :root:not([data-layout="pc"]) main[data-tab="guide"] .side { display: flex; }
+        :root:not([data-layout="pc"]) main[data-tab="assets"] .pane-assets { display: block; }
+        :root:not([data-layout="pc"]) main[data-tab="assets"] .pane-guide { display: none; }
+        :root:not([data-layout="pc"]) main[data-tab="guide"] .pane-guide { display: block; }
+        :root:not([data-layout="pc"]) main[data-tab="guide"] .pane-assets { display: none; }
+        :root:not([data-layout="pc"]) .pane-assets, :root:not([data-layout="pc"]) .pane-guide { padding: 12px 12px 32px; }
+        :root:not([data-layout="pc"]) .ed-head { display: none; }
+        :root:not([data-layout="pc"]) #quick { padding: 8px 8px; }
         :root:not([data-layout="pc"]) #quick button { min-height: 40px; }
+        :root:not([data-layout="pc"]) .code > pre, :root:not([data-layout="pc"]) .code > textarea { font-size: 16px; padding-left: 46px; padding-right: 10px; }
+        :root:not([data-layout="pc"]) #hl .l::before { left: -40px; width: 30px; }
+        :root:not([data-layout="pc"]) #hl .l-cur, :root:not([data-layout="pc"]) #hl .l-err { box-shadow: none; }
+        :root:not([data-layout="pc"]) .guide { grid-template-columns: 1fr; }
       }
-      :root[data-layout="mobile"] header small { display: none; }
+      :root[data-layout="mobile"] header .tagline { display: none; }
       :root[data-layout="mobile"] main { display: flex; flex-direction: column; }
-      :root[data-layout="mobile"] .stage { padding: 8px 8px 6px; gap: 6px; background: #12151f; }
-      :root[data-layout="mobile"] #preview { max-height: 34vh; border-radius: 4px; }
-      :root[data-layout="mobile"] .controls { gap: 8px; flex-wrap: nowrap; }
-      :root[data-layout="mobile"] .controls button { min-height: 40px; padding: 6px 10px; }
-      :root[data-layout="mobile"] #seek { min-width: 60px; }
-      :root[data-layout="mobile"] #time { font-size: 12px; }
-      :root[data-layout="mobile"] .tts-label span { display: none; }
-      :root[data-layout="mobile"] #tabs { display: flex; border-bottom: 1px solid #2a3145; background: #1a1f2e; }
-      :root[data-layout="mobile"] #tabs button { flex: 1; background: none; border-radius: 0; min-height: 44px; font-size: 14px; color: #aab; border-bottom: 2px solid transparent; }
-      :root[data-layout="mobile"] #tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #2d6cdf; }
-      :root[data-layout="mobile"] .pane-ed,:root[data-layout="mobile"] .pane-tl,:root[data-layout="mobile"] .pane-help { display: none; flex: 1; min-height: 0; border: 0; }
+      :root[data-layout="mobile"] .stage { padding: 8px 8px 6px; gap: 8px; }
+      :root[data-layout="mobile"] #preview { max-height: 32vh; }
+      :root[data-layout="mobile"] .screen { border-radius: 6px; }
+      :root[data-layout="mobile"] .controls { gap: 8px; }
+      :root[data-layout="mobile"] #play { width: 42px; height: 42px; min-height: 42px; }
+      :root[data-layout="mobile"] #time { font-size: 13px; }
+      :root[data-layout="mobile"] .tts-label span, :root[data-layout="mobile"] #export .lbl { display: none; }
+      :root[data-layout="mobile"] #tabs { display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--panel); }
+      :root[data-layout="mobile"] #tabs button { flex: 1; background: none; border: 0; border-radius: 0; min-height: 46px; font-size: 14px; color: var(--sub); border-bottom: 3px solid transparent; }
+      :root[data-layout="mobile"] #tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 700; }
+      :root[data-layout="mobile"] .pane-ed, :root[data-layout="mobile"] .pane-tl, :root[data-layout="mobile"] .side, :root[data-layout="mobile"] .side-tabs { display: none; flex: 1; min-height: 0; border: 0; }
       :root[data-layout="mobile"] main[data-tab="ed"] .pane-ed { display: flex; }
-      :root[data-layout="mobile"] main[data-tab="tl"] .pane-tl { display: block; overflow: auto; padding: 8px; }
-      :root[data-layout="mobile"] main[data-tab="help"] .pane-help { display: block; padding: 8px 12px; }
-      :root[data-layout="mobile"] #editor { font-size: 16px; padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+      :root[data-layout="mobile"] main[data-tab="tl"] .pane-tl { display: block; overflow: auto; padding: 10px 8px; }
+      :root[data-layout="mobile"] main[data-tab="assets"] .side, :root[data-layout="mobile"] main[data-tab="guide"] .side { display: flex; }
+      :root[data-layout="mobile"] main[data-tab="assets"] .pane-assets { display: block; }
+      :root[data-layout="mobile"] main[data-tab="assets"] .pane-guide { display: none; }
+      :root[data-layout="mobile"] main[data-tab="guide"] .pane-guide { display: block; }
+      :root[data-layout="mobile"] main[data-tab="guide"] .pane-assets { display: none; }
+      :root[data-layout="mobile"] .pane-assets, :root[data-layout="mobile"] .pane-guide { padding: 12px 12px 32px; }
+      :root[data-layout="mobile"] .ed-head { display: none; }
+      :root[data-layout="mobile"] #quick { padding: 8px 8px; }
       :root[data-layout="mobile"] #quick button { min-height: 40px; }
-      /* PC画面で「スマホ」を選んだときはスマホ幅に絞って中央に表示 */
-      :root[data-layout="mobile"] body { max-width: 480px; margin: 0 auto; border-inline: 1px solid #2a3145; }
-      #layoutBtn { margin-left: auto; flex: none; background: #2a3145; min-height: 32px; padding: 5px 10px; }
+      :root[data-layout="mobile"] .code > pre, :root[data-layout="mobile"] .code > textarea { font-size: 16px; padding-left: 46px; padding-right: 10px; }
+      :root[data-layout="mobile"] #hl .l::before { left: -40px; width: 30px; }
+      :root[data-layout="mobile"] #hl .l-cur, :root[data-layout="mobile"] #hl .l-err { box-shadow: none; }
+      :root[data-layout="mobile"] .guide { grid-template-columns: 1fr; }
+      :root[data-layout="mobile"] body { max-width: 480px; margin: 0 auto; border-inline: 1px solid var(--line); }
     </style>
   </head>
   <body>
     <header>
+      <div class="logo" aria-hidden="true">▶</div>
       <h1>コード動画エディタ</h1>
-      <small>試作 v0.6 ・ 台本を書くとプレビューがすぐ変わります ・ スマホ・タブレット対応</small>
-      <button id="layoutBtn" type="button" title="PC版とスマホ版を切り替え">表示: 自動</button>
+      <span class="ver">試作 v0.7</span>
+      <span class="tagline">台本を書くと、プレビューがすぐ変わります</span>
+      <button id="layoutBtn" type="button" class="ghost" title="PC版とスマホ版を切り替え">表示: 自動</button>
     </header>
-    <main id="main" data-tab="ed">
+    <main id="main" data-tab="ed" data-side="assets">
       <div class="stage">
-        <canvas id="preview" width="1280" height="720"></canvas>
+        <div class="screen"><canvas id="preview" width="1280" height="720"></canvas></div>
         <div class="controls">
-          <button id="play">▶ 再生</button>
+          <button id="play" class="primary" type="button" aria-label="再生">▶</button>
           <input id="seek" type="range" min="0" step="0.01" value="0" aria-label="再生位置" />
           <span id="time"></span>
-          <label class="tts-label" title="ブラウザの読み上げ（声=ブラウザ のキャラクター）"><input id="tts" type="checkbox" checked /> 🔊<span>読み上げ</span></label>
-          <button id="export" class="sub" title="動画を書き出す">⬇<span class="lbl"> 書き出し</span></button>
+          <label class="tts-label" title="ブラウザの読み上げ（声=ブラウザ のキャラクター）"><input id="tts" type="checkbox" checked /><span>読み上げ</span></label>
+          <button id="export" type="button" title="動画を書き出す">⬇<span class="lbl"> 書き出し</span></button>
         </div>
       </div>
       <nav id="tabs" role="tablist">
-        <button data-tab="ed" aria-selected="true">台本</button>
-        <button data-tab="tl" aria-selected="false">タイムライン</button>
-        <button data-tab="help" aria-selected="false">素材・書き方</button>
+        <button type="button" data-tab="ed" aria-selected="true">台本</button>
+        <button type="button" data-tab="tl" aria-selected="false">タイムライン</button>
+        <button type="button" data-tab="assets" aria-selected="false">素材</button>
+        <button type="button" data-tab="guide" aria-selected="false">書き方</button>
       </nav>
       <div class="pane-ed">
+        <div class="ed-head"><strong>台本</strong><button id="sampleBtn" type="button" class="ghost">サンプル台本を表示</button></div>
         <div id="quick"></div>
-        <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
-        <div id="errors"></div>
+        <div class="code">
+          <pre id="hl" aria-hidden="true"></pre>
+          <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="台本"></textarea>
+        </div>
+        <div id="errors" role="status"></div>
       </div>
-      <div class="pane-tl"><canvas id="timeline"></canvas></div>
-      <div class="pane-help">
-        <section id="assets">
-          <div class="assets-head">
-            <strong>素材（立ち絵・効果音・BGM）</strong>
-            <label class="btn"><input id="assetInput" type="file" accept="image/*,audio/*" multiple hidden />＋ 画像・音声を追加</label>
+      <div class="pane-tl"><div class="tl-box"><canvas id="timeline"></canvas></div></div>
+      <div class="side">
+        <div class="side-tabs" role="tablist">
+          <button type="button" data-side="assets" aria-selected="true">素材</button>
+          <button type="button" data-side="guide" aria-selected="false">書き方</button>
+        </div>
+        <section class="pane-assets">
+          <div class="head-row">
+            <h2>素材（立ち絵・効果音・BGM）</h2>
+            <label class="btn primary"><input id="assetInput" type="file" accept="image/*,audio/*" multiple hidden />＋ 追加</label>
           </div>
-          <p class="hint">画像・音声（mp3 / wav / ogg など）はこの端末のブラウザ内に保存されます。PCではプレビューにドラッグしても追加できます。タップすると台本のカーソル位置に名前を入れます。</p>
+          <p class="hint">画像と音声（mp3・wav・ogg など）はこの端末のブラウザに保存されます。PCではプレビューにドラッグしても追加できます。素材を押すと、台本のカーソル位置に名前が入ります。</p>
           <div id="assetList"></div>
-          <div class="assets-head" style="margin-top:12px"><strong>セリフの音声</strong></div>
-          <p class="hint">音声アプリやVOICEVOXで作ったファイルを追加して押すと、まだ音声のないセリフへファイル名の順（001, 002 …）に割り当てます。セリフの長さと口パクが音声に合い、書き出した動画にも声が入ります。</p>
+          <h2>セリフの音声</h2>
+          <p class="hint">音声アプリやVOICEVOXで作ったファイルを追加してから押すと、音声のないセリフへファイル名の順（001, 002 …）に割り当てます。</p>
           <p><button id="autoVoice" type="button">音声をセリフに自動で割り当てる</button> <span id="autoVoiceMsg" class="hint"></span></p>
-          <div class="assets-head" style="margin-top:12px"><strong>内蔵の効果音</strong></div>
-          <p class="hint">素材がなくてもすぐ使えます。▶で試聴、名前のタップで台本に入れます。</p>
+          <h2>内蔵の効果音</h2>
+          <p class="hint">▶で試聴、名前を押すと台本に入ります。</p>
           <div id="seList"></div>
         </section>
-        <p><button id="sampleBtn" class="sub" type="button">サンプル台本を表示</button> <span class="hint">今の台本は保存され、もう一度押すと戻せます</span></p>
-        <details open>
-          <summary>書き方</summary>
-          <ul>
-            <li><code>名前: セリフ</code> 字幕・口パク・読み上げが付きます。<code>{shake}</code> <code>{jump}</code> で動きを付けられます</li>
-            <li><code>@chara 名前 color=#f66 pos=left pitch=1.2 rate=1</code> キャラクターの設定</li>
-            <li><code>@chara 名前 img=立ち絵.png mouth=口開け.png blink=目閉じ.png scale=1 flip=true</code> 立ち絵を使う（mouth・blink・flip は省略可）</li>
-            <li><code>@title "文字" dur=2 x=640 y=200 anim=zoomIn</code> 文字を重ねる（anim: fade / zoomIn / slideIn / pop / none、<code>wait=true</code> で表示が終わるまで待つ）</li>
-            <li><code>@se ドーン vol=0.8</code> 効果音（内蔵の名前か素材のファイル名）・ <code>@bgm 曲.mp3 vol=0.3</code> / <code>@bgm stop</code> BGM</li>
-            <li><code>@fx flash</code> 画面演出（flash / quake 画面揺れ / zoom / blackout 暗転 / whiteout）。<code>dur=0.5 power=1.5</code> で長さと強さ、<code>wait=true</code> で終わるまで待つ（暗転は一番暗いところまで）</li>
-            <li><code>@chara 名前 声=女性</code> 内蔵の合成音声で話す（男性 / 女性 / 中性）。書かなければ登場順に 女性→男性→中性 が付きます。<code>声=ブラウザ</code> でブラウザ標準の読み上げ。漢字は辞書で読み、<code>｜一行《いちぎょう》</code> のように読みを指定できます。<code>pitch=1.1 rate=0.9</code> で高さと速さを調整</li>
-            <li><code>ミナ: こんにちは{voice:001.wav}</code> セリフに音声ファイルを割り当てる。長さと口パクが音声に合い、読み上げの代わりにその声が鳴ります</li>
-            <li>セリフの途中に <code>{ドーン}</code> <code>{flash}</code> <code>{se:ポン}</code> と書くと、その文字の位置のタイミングで鳴ります</li>
-            <li><code>@def 驚き = se=ドーン fx=quake motion=shake</code> で効果音・画面演出・キャラの動きをまとめて部品にし、セリフ中の <code>{驚き}</code> や単独の <code>@驚き</code> で使い回せます。<code>@title "文字" 登場 se=キラーン</code> のように文字にも付けられます</li>
-            <li><code>@text "文字"</code> 小さめの文字 ・ <code>@bg #223355</code> 背景色 ・ <code>@wait 1.5</code> 間を空ける</li>
-            <li><code>@def 部品名 = anim=pop size=56</code> 演出を部品化し、<code>@title "文字" 部品名</code> で使い回せます</li>
-            <li>台本の行をタップするとその場面へ移動、タイムラインのブロックをタップすると台本の行を選択します</li>
-            <li>プレビューの文字は指やマウスでドラッグして動かせます（台本の x= y= が書き換わります）</li>
-            <li>スマホでは台本の上のボタンで、キャラクター名や命令をタップだけで入力できます</li>
-          </ul>
-        </details>
+        <section class="pane-guide">
+          <p class="guide-note">水色の例を押すと、台本のカーソルの下の行に入ります。</p>
+          <div class="guide">
+            <div class="card"><h3>基本</h3><dl>
+              <div><dt><code data-insert="ミナ: こんにちは！">ミナ: こんにちは！</code></dt><dd>セリフ。字幕・声・口パクが自動で付きます</dd></div>
+              <div><dt><code data-insert="@wait 1">@wait 1</code></dt><dd>1秒あける</dd></div>
+              <div><dt><code data-insert="@bg #223355">@bg #223355</code></dt><dd>背景の色を変える</dd></div>
+              <div><dt><code data-insert="# メモ">#</code></dt><dd># から始まる行はメモ（動画には出ません）</dd></div>
+            </dl></div>
+            <div class="card"><h3>キャラクター</h3><dl>
+              <div><dt><code data-insert="@chara ミナ color=#ff7a8a pos=left 声=女性">@chara ミナ color=#ff7a8a pos=left 声=女性</code></dt><dd>色・位置（left / right / center）・声（男性 / 女性 / 中性 / ブラウザ）。声を書かなければ 女性→男性→中性 の順に付きます</dd></div>
+              <div><dt><code data-insert="@chara ミナ img=立ち絵.png mouth=口開け.png blink=目閉じ.png">@chara ミナ img=… mouth=… blink=…</code></dt><dd>立ち絵と、口パク・まばたきの差分。<code>scale=1.2</code> <code>flip=true</code> も使えます</dd></div>
+              <div><dt><code data-insert="ミナ: ｜一行《いちぎょう》で書けるよ">｜一行《いちぎょう》</code></dt><dd>読み方の指定（字幕には漢字だけ出ます）</dd></div>
+            </dl></div>
+            <div class="card"><h3>文字と画面演出</h3><dl>
+              <div><dt><code data-insert='@title "タイトル" anim=zoomIn dur=2.5'>@title "タイトル" anim=zoomIn</code></dt><dd>大きな文字。anim は fade / zoomIn / slideIn / pop / none。<code>wait=true</code> で表示が終わるまで待つ</dd></div>
+              <div><dt><code data-insert='@text "ポイント" y=110'>@text "ポイント"</code></dt><dd>小さめの文字。プレビューでドラッグすると位置が台本に書き戻されます</dd></div>
+              <div><dt><code data-insert="@fx flash">@fx flash</code></dt><dd>画面演出：flash / quake（揺れ）/ zoom / blackout（暗転）/ whiteout</dd></div>
+              <div><dt><code data-insert="ミナ: {shake}えっ！">{shake} {jump}</code></dt><dd>セリフ中のキャラクターの動き</dd></div>
+            </dl></div>
+            <div class="card"><h3>音</h3><dl>
+              <div><dt><code data-insert="@se ドーン">@se ドーン</code></dt><dd>効果音（内蔵の名前か素材のファイル名）。<code>vol=0.8</code> で音量</dd></div>
+              <div><dt><code data-insert="@bgm 曲.mp3 vol=0.3">@bgm 曲.mp3 vol=0.3</code></dt><dd>BGM。<code>@bgm stop</code> で止める</dd></div>
+              <div><dt><code data-insert="ミナ: えっ{ドーン}本当？">えっ{ドーン}本当？</code></dt><dd>セリフの途中のその位置で鳴らす</dd></div>
+              <div><dt><code data-insert="ミナ: こんにちは{voice:001.wav}">{voice:001.wav}</code></dt><dd>セリフに音声ファイルを割り当てる</dd></div>
+            </dl></div>
+            <div class="card"><h3>部品（使い回し）</h3><dl>
+              <div><dt><code data-insert="@def 驚き = se=ドーン fx=quake motion=shake">@def 驚き = se=ドーン fx=quake motion=shake</code></dt><dd>効果音・画面演出・動きをまとめて名前を付ける</dd></div>
+              <div><dt><code data-insert="ミナ: {驚き}えっ！">{驚き}</code> <code data-insert="@驚き">@驚き</code></dt><dd>セリフの中や、単独の行で使う</dd></div>
+              <div><dt><code data-insert='@def 登場 = anim=zoomIn size=84 se=キラーン'>@def 登場 = anim=zoomIn se=キラーン</code></dt><dd><code>@title "文字" 登場</code> のように文字にも使えます</dd></div>
+            </dl></div>
+            <div class="card"><h3>操作</h3><dl>
+              <div><dt>台本の行を押す</dt><dd>その場面へプレビューが移動します</dd></div>
+              <div><dt>タイムラインを押す・なぞる</dt><dd>再生位置が移動し、ブロックを押すと台本のその行を選びます</dd></div>
+              <div><dt>スペースキー</dt><dd>再生・一時停止（台本の入力中は除く）</dd></div>
+            </dl></div>
+          </div>
+        </section>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
